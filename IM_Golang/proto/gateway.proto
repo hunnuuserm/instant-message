@@ -3,6 +3,7 @@ package pb;
 
 option go_package = "./pb";
 
+//客户端登录后与服务器建立websocket长连接时，HTTP请求报文就是ClientAuthenticationReq结构的序列化流
 message ClientAuthenticationReq {
     string request_id = 1;
     string session_id = 2; // 用于向服务器表明当前长连接客户端的身份
