@@ -1,0 +1,2 @@
+/usr/bin/ar qc libpb_library.a CMakeFiles/pb_library.dir/home/ubuntu/25/instant_message/server/proto/pb/file.pb.cc.o CMakeFiles/pb_library.dir/home/ubuntu/25/instant_message/server/proto/pb/file.grpc.pb.cc.o CMakeFiles/pb_library.dir/home/ubuntu/25/instant_message/server/proto/pb/base.pb.cc.o
+/usr/bin/ranlib libpb_library.a

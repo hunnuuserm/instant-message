@@ -1,0 +1,1 @@
+/home/ubuntu/25/instant_message/server/file/../bin/file_server
