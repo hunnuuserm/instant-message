@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/redis/go-redis/v9"
 	"go.etcd.io/etcd/api/v3/mvccpb"
@@ -36,11 +38,11 @@ var upgrade = websocket.Upgrader{
 	},
 }
 
-func WebSocketUpgrade(w http.ResponseWriter, r *http.Request) {
+func WebSocketUpgrade(c *gin.Context) {
 	log.Println("func WebSocketUpgrade()")
 
 	//1.将HTTP连接升级为WebSocket连接
-	conn, err := upgrade.Upgrade(w, r, nil)
+	conn, err := upgrade.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		log.Fatalf("upgrade.Upgrade() to WebSocket connection failed: %v\n", err)
 		return
@@ -78,21 +80,32 @@ func WebSocketUpgrade(w http.ResponseWriter, r *http.Request) {
 	uid_connections[user_id] = conn
 }
 
-func GetPhoneVerifyCode(w http.ResponseWriter, r *http.Request) {
+func GetPhoneVerifyCode(c *gin.Context) {
 	log.Println("func GetPhoneVerifyCode()")
 
-	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
+	//Gin处理路由:
 	var req pb.PhoneVerifyCodeReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//net/http处理路由:
+	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
+	// var req pb.PhoneVerifyCodeReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	// ctx, _ := context.WithTimeout(context.Background(), time.Second)
@@ -103,7 +116,8 @@ func GetPhoneVerifyCode(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -114,7 +128,8 @@ func GetPhoneVerifyCode(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetPhoneVerifyCode(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetPhoneVerifyCode() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -122,27 +137,40 @@ func GetPhoneVerifyCode(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func UserRegister(w http.ResponseWriter, r *http.Request) {
+func UserRegister(c *gin.Context) {
 	log.Println("func UserRegister()")
 
-	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
+	//Gin处理路由，取出http body:
 	var req pb.UserRegisterReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//net/http处理路由，去除http body:
+	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
+	// var req pb.UserRegisterReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	// ctx, _ := context.WithTimeout(context.Background(), time.Second)
@@ -153,7 +181,8 @@ func UserRegister(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -164,7 +193,8 @@ func UserRegister(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.UserRegister(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.UserRegister() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -172,28 +202,38 @@ func UserRegister(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//把反序列化结果写入http response的body中
-	w.Write(data)
-
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func UserLogin(w http.ResponseWriter, r *http.Request) {
+func UserLogin(c *gin.Context) {
 	log.Println("func UserLogin()")
 
-	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
 	var req pb.UserLoginReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
+	// var req pb.UserLoginReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	// ctx, _ := context.WithTimeout(context.Background(), time.Second)
@@ -204,7 +244,8 @@ func UserLogin(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -215,7 +256,8 @@ func UserLogin(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.UserLogin(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.UserLogin() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -223,26 +265,38 @@ func UserLogin(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func PhoneRegister(w http.ResponseWriter, r *http.Request) {
+func PhoneRegister(c *gin.Context) {
 	log.Println("func PhoneRegister()")
-	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
+
 	var req pb.PhoneRegisterReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
+	// var req pb.PhoneRegisterReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	// ctx, _ := context.WithTimeout(context.Background(), time.Second)
@@ -253,7 +307,8 @@ func PhoneRegister(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -264,7 +319,8 @@ func PhoneRegister(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.PhoneRegister(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.PhoneRegister() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -272,27 +328,38 @@ func PhoneRegister(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func PhoneLogin(w http.ResponseWriter, r *http.Request) {
+func PhoneLogin(c *gin.Context) {
 	log.Println("func PhoneLogin()")
 
-	//取出请求body，反序列化body为pb.PhoneVerifyCodeReq
 	var req pb.PhoneLoginReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	// //取出请求body，反序列化body为pb.PhoneVerifyCodeReq
+	// var req pb.PhoneLoginReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	// ctx, _ := context.WithTimeout(context.Background(), time.Second)
@@ -303,7 +370,8 @@ func PhoneLogin(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -314,7 +382,8 @@ func PhoneLogin(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.PhoneLogin(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.PhoneLogin() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -322,27 +391,38 @@ func PhoneLogin(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func GetUserInfo(w http.ResponseWriter, r *http.Request) {
+func GetUserInfo(c *gin.Context) {
 	log.Println("func GetUserInfo()")
 
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
 	var req pb.GetUserInfoReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetUserInfoReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -350,13 +430,15 @@ func GetUserInfo(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -370,7 +452,8 @@ func GetUserInfo(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -381,7 +464,8 @@ func GetUserInfo(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetUserInfo(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetUserInfo() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -389,26 +473,38 @@ func GetUserInfo(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func SetAvatar(w http.ResponseWriter, r *http.Request) {
+func SetAvatar(c *gin.Context) {
 	log.Println("func SetAvatar()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.SetUserAvatarReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.SetUserAvatarReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -416,13 +512,15 @@ func SetAvatar(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -436,7 +534,8 @@ func SetAvatar(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -447,7 +546,8 @@ func SetAvatar(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.SetUserAvatar(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.SetUserAvatar() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -455,27 +555,38 @@ func SetAvatar(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func SetNickname(w http.ResponseWriter, r *http.Request) {
+func SetNickname(c *gin.Context) {
 	log.Println("func SetNickname()")
 
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
 	var req pb.SetUserNicknameReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.SetUserNicknameReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -483,13 +594,15 @@ func SetNickname(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -503,7 +616,8 @@ func SetNickname(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -514,7 +628,8 @@ func SetNickname(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.SetUserNickname(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.SetUserNickname() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -522,27 +637,38 @@ func SetNickname(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func SetDescription(w http.ResponseWriter, r *http.Request) {
+func SetDescription(c *gin.Context) {
 	log.Println("func SetDescription()")
 
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
 	var req pb.SetUserDescriptionReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.SetUserDescriptionReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -550,13 +676,15 @@ func SetDescription(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -570,7 +698,8 @@ func SetDescription(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -581,7 +710,8 @@ func SetDescription(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.SetUserDescription(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.SetUserDescription() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -589,27 +719,38 @@ func SetDescription(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func SetPhone(w http.ResponseWriter, r *http.Request) {
+func SetPhone(c *gin.Context) {
 	log.Println("func SetPhone()")
 
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
 	var req pb.SetUserPhoneNumberReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.SetUserPhoneNumberReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -617,13 +758,15 @@ func SetPhone(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -637,7 +780,8 @@ func SetPhone(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[UserService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -648,7 +792,8 @@ func SetPhone(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.SetUserPhoneNumber(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.SetUserPhoneNumber() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -656,27 +801,38 @@ func SetPhone(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func GetFriendList(w http.ResponseWriter, r *http.Request) {
+func GetFriendList(c *gin.Context) {
 	log.Println("func GetFriendList()")
 
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
 	var req pb.GetFriendListReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetFriendListReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -684,13 +840,15 @@ func GetFriendList(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -704,7 +862,8 @@ func GetFriendList(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -715,7 +874,8 @@ func GetFriendList(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetFriendList(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetFriendList() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -723,25 +883,38 @@ func GetFriendList(w http.ResponseWriter, r *http.Request) {
 	data, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("proto.Marshal(rsp) serialize failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.把反序列化结果写入http response的body中
-	w.Write(data)
+	// w.Write(data)
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }
-func FriendAdd(w http.ResponseWriter, r *http.Request) {
+func FriendAdd(c *gin.Context) {
 	log.Println("func FriendAdd()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.FriendAddReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.FriendAddReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -749,13 +922,15 @@ func FriendAdd(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -769,7 +944,8 @@ func FriendAdd(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -780,7 +956,8 @@ func FriendAdd(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.FriendAdd(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.FriendAdd() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -791,7 +968,8 @@ func FriendAdd(w http.ResponseWriter, r *http.Request) {
 		user_info, err := getUserInfo(req.GetRequestId(), req.GetRespondentId())
 		if err != nil {
 			log.Fatalf("getUserInfo failed()")
-			w.WriteHeader(404)
+			// w.WriteHeader(404)
+			c.Status(http.StatusNotFound)
 			return
 		}
 		var notify pb.NotifyMessage
@@ -800,7 +978,8 @@ func FriendAdd(w http.ResponseWriter, r *http.Request) {
 		data, err := proto.Marshal(&notify)
 		if err != nil {
 			log.Fatalf("proto.Marshal(&notify) failed: %v\n", err)
-			w.WriteHeader(404)
+			// w.WriteHeader(404)
+			c.Status(http.StatusNotFound)
 			return
 		}
 		ws_conn.WriteMessage(websocket.BinaryMessage, data)
@@ -810,30 +989,43 @@ func FriendAdd(w http.ResponseWriter, r *http.Request) {
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func FriendAdd(): %v apply %v to be friend over", req.GetUserId(), req.GetRespondentId())
 }
-func FriendAddProcess(w http.ResponseWriter, r *http.Request) {
+func FriendAddProcess(c *gin.Context) {
 	log.Println("func AddFriendProcess()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.FriendAddProcessReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.FriendAddProcessReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -841,13 +1033,15 @@ func FriendAddProcess(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -861,7 +1055,8 @@ func FriendAddProcess(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -872,7 +1067,8 @@ func FriendAddProcess(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.FriendAddProcess(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.FriendAddProcess() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -885,7 +1081,8 @@ func FriendAddProcess(w http.ResponseWriter, r *http.Request) {
 			rsp.Success = false
 			rsp.Errmsg = "通知处理人创建会话失败, 未找到处理人信息"
 			data, _ := proto.Marshal(&rsp)
-			w.Write(data)
+			// w.Write(data)
+			c.Data(http.StatusNotFound, "application/octet-stream", data)
 			return
 		}
 		apply_user_info, err := getUserInfo(req.GetRequestId(), req.GetApplyUserId())
@@ -895,7 +1092,8 @@ func FriendAddProcess(w http.ResponseWriter, r *http.Request) {
 			rsp.Success = false
 			rsp.Errmsg = "通知申请人创建会话失败, 未找到申请人信息"
 			data, _ := proto.Marshal(&rsp)
-			w.Write(data)
+			// w.Write(data)
+			c.Data(http.StatusNotFound, "application/octet-stream", data)
 			return
 		}
 		process_ws_conn, exists := uid_connections[user_id]
@@ -930,30 +1128,43 @@ func FriendAddProcess(w http.ResponseWriter, r *http.Request) {
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func FriendAddProcess(): %v apply %v to be friend over", req.GetApplyUserId(), user_id)
 }
-func FriendRemove(w http.ResponseWriter, r *http.Request) {
+func FriendRemove(c *gin.Context) {
 	log.Println("func RemoveFriend()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.FriendRemoveReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.FriendRemoveReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -961,13 +1172,15 @@ func FriendRemove(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -981,7 +1194,8 @@ func FriendRemove(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -992,7 +1206,8 @@ func FriendRemove(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.FriendRemove(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.FriendRemove() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1012,30 +1227,43 @@ func FriendRemove(w http.ResponseWriter, r *http.Request) {
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func FriendRemove() over")
 }
-func FriendSearch(w http.ResponseWriter, r *http.Request) {
+func FriendSearch(c *gin.Context) {
 	log.Println("func SearchFriend()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.FriendSearchReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.FriendSearchReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1043,13 +1271,15 @@ func FriendSearch(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1063,7 +1293,8 @@ func FriendSearch(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1074,37 +1305,52 @@ func FriendSearch(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.FriendSearch(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.FriendSearch() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	// w.WriteHeader(404)
+	// 	c.Status(http.StatusNotFound)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func FriendSearch() over")
 }
-func GetPendingFriednEvents(w http.ResponseWriter, r *http.Request) {
-	log.Println("func GetPendingFriednEvents()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+func GetPendingFriendEvents(c *gin.Context) {
+	log.Println("func GetPendingFriendEvents()")
+
 	var req pb.GetPendingFriendEventListReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetPendingFriendEventListReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1112,13 +1358,15 @@ func GetPendingFriednEvents(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1132,7 +1380,8 @@ func GetPendingFriednEvents(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1143,37 +1392,52 @@ func GetPendingFriednEvents(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetPendingFriendEventList(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetPendingFriendEventList() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func GetPendingFriendEvents() over")
 }
-func GetChatSessionList(w http.ResponseWriter, r *http.Request) {
+func GetChatSessionList(c *gin.Context) {
 	log.Println("func GetChatSessionList()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.GetChatSessionListReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetChatSessionListReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1181,13 +1445,15 @@ func GetChatSessionList(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1201,7 +1467,8 @@ func GetChatSessionList(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1212,37 +1479,52 @@ func GetChatSessionList(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetChatSessionList(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetChatSessionList() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func GetChatSessionList() over")
 }
-func ChatSessionCreate(w http.ResponseWriter, r *http.Request) {
+func ChatSessionCreate(c *gin.Context) {
 	log.Println("func ChatSessionCreate()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.ChatSessionCreateReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.ChatSessionCreateReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1250,13 +1532,15 @@ func ChatSessionCreate(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1270,7 +1554,8 @@ func ChatSessionCreate(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1281,37 +1566,51 @@ func ChatSessionCreate(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.ChatSessionCreate(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.ChatSessionCreate() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func ChatSessionCreate() over")
 }
-func GetChatSessionMember(w http.ResponseWriter, r *http.Request) {
+func GetChatSessionMember(c *gin.Context) {
 	log.Println("func GetChatSessionMember()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.GetChatSessionMemberReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetChatSessionMemberReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1319,13 +1618,15 @@ func GetChatSessionMember(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1339,7 +1640,8 @@ func GetChatSessionMember(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FriendService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1350,37 +1652,51 @@ func GetChatSessionMember(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetChatSessionMember(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetChatSessionMember() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func GetChatSessionMember() over")
 }
-func GetHistoryMsg(w http.ResponseWriter, r *http.Request) {
+func GetHistoryMsg(c *gin.Context) {
 	log.Println("func GetHistoryMsg()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.GetHistoryMsgReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetHistoryMsgReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1388,13 +1704,15 @@ func GetHistoryMsg(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1408,7 +1726,8 @@ func GetHistoryMsg(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[MessageService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1419,37 +1738,52 @@ func GetHistoryMsg(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetHistoryMsg(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetHistoryMsg() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func GetHistoryMsg() over")
 }
-func GetRecent(w http.ResponseWriter, r *http.Request) {
+func GetRecent(c *gin.Context) {
 	log.Println("func GetRecent()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.GetRecentMsgReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetRecentMsgReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1457,13 +1791,15 @@ func GetRecent(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1477,7 +1813,8 @@ func GetRecent(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[MessageService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1488,37 +1825,51 @@ func GetRecent(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetRecentMsg(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetRecentMsg() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func GetRecentMsg() over")
 }
-func MsgSearch(w http.ResponseWriter, r *http.Request) {
+func MsgSearch(c *gin.Context) {
 	log.Println("func MsgSearch()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.MsgSearchReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.MsgSearchReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1526,13 +1877,15 @@ func MsgSearch(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1546,7 +1899,8 @@ func MsgSearch(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[MessageService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1557,38 +1911,52 @@ func MsgSearch(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.MsgSearch(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.MsgSearch() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func MsgSearch() over")
 }
 
-func GetSingleFile(w http.ResponseWriter, r *http.Request) {
+func GetSingleFile(c *gin.Context) {
 	log.Println("func GetSingleFile()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.GetSingleFileReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetSingleFileReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1596,13 +1964,15 @@ func GetSingleFile(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1616,7 +1986,8 @@ func GetSingleFile(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FileService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1627,37 +1998,51 @@ func GetSingleFile(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetSingleFile(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetSingleFile() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func GetSingleFile() over")
 }
-func GetMultiFiles(w http.ResponseWriter, r *http.Request) {
+func GetMultiFiles(c *gin.Context) {
 	log.Println("func GetMultiFiles()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.GetMultiFileReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.GetMultiFileReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1665,13 +2050,15 @@ func GetMultiFiles(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1685,7 +2072,8 @@ func GetMultiFiles(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FileService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1696,37 +2084,51 @@ func GetMultiFiles(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetMultiFile(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetMultiFiles() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func GetMultiFiles() over")
 }
-func PutSingleFile(w http.ResponseWriter, r *http.Request) {
+func PutSingleFile(c *gin.Context) {
 	log.Println("func PutSingleFile()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.PutSingleFileReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.PutSingleFileReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1734,13 +2136,15 @@ func PutSingleFile(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1754,7 +2158,8 @@ func PutSingleFile(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FileService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1765,37 +2170,51 @@ func PutSingleFile(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.PutSingleFile(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.PutSingleFile() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func PutSingleFile() over")
 }
-func PutMultiFiles(w http.ResponseWriter, r *http.Request) {
+func PutMultiFiles(c *gin.Context) {
 	log.Println("func PutMultiFiles()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.PutMultiFileReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.PutMultiFileReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1803,13 +2222,15 @@ func PutMultiFiles(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1823,7 +2244,8 @@ func PutMultiFiles(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[FileService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1834,37 +2256,51 @@ func PutMultiFiles(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.PutMultiFile(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.PutMultiFiles() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func PutMultiFiles() over")
 }
-func SpeechRecognition(w http.ResponseWriter, r *http.Request) {
+func SpeechRecognition(c *gin.Context) {
 	log.Println("func SpeechRecognition()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.SpeechRecognitionReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.SpeechRecognitionReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1872,13 +2308,15 @@ func SpeechRecognition(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1892,7 +2330,8 @@ func SpeechRecognition(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[SpeechService]
 	if !exists {
 		log.Fatalf("UserService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1903,37 +2342,51 @@ func SpeechRecognition(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.SpeechRecognition(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.SpeechRecognition() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//4.返回HTTP Response
 	rsp_body, err := proto.Marshal(rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func SpeechRecognition() over")
 }
-func NewMessage(w http.ResponseWriter, r *http.Request) {
+func NewMessage(c *gin.Context) {
 	log.Println("func NewMessage()")
-	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+
 	var req pb.NewMessageReq
-	var body []byte
-	if _, err := r.Body.Read(body); err != nil {
-		log.Fatalf("r.Body.Read(body) failed")
-		w.WriteHeader(404)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Fatalf("io.ReadAll(c.Request.Body) failed: %v", err)
+		c.Status(http.StatusNotFound)
 		return
 	}
+
+	//1.取出请求body，反序列化body为pb.GetUserInfoReq
+	// var req pb.NewMessageReq
+	// var body []byte
+	// if _, err := r.Body.Read(body); err != nil {
+	// 	log.Fatalf("r.Body.Read(body) failed")
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+
 	if err := proto.Unmarshal(body, &req); err != nil {
 		log.Fatalf("proto.Unmarshal failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1941,13 +2394,15 @@ func NewMessage(w http.ResponseWriter, r *http.Request) {
 	var session_id = req.GetSessionId()
 	if session_id == "" {
 		log.Fatalf("session_id is null")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	user_id, err := redis_client.Get(context.Background(), session_id).Result()
 	if err != nil {
 		log.Fatalf("redis_client.Get() failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 	//3.填充user_id进req，将请求转发给子服务进行处理
@@ -1961,7 +2416,8 @@ func NewMessage(w http.ResponseWriter, r *http.Request) {
 	conn, exists := table[TransmitService]
 	if !exists {
 		log.Fatalf("TransmitService's not online, request failed\n")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -1972,7 +2428,8 @@ func NewMessage(w http.ResponseWriter, r *http.Request) {
 	rsp, err := client.GetTransmitTarget(ctx, &req)
 	if err != nil {
 		log.Fatalf("client.GetTransmitTarget() rpc failed")
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
 
@@ -2011,15 +2468,17 @@ func NewMessage(w http.ResponseWriter, r *http.Request) {
 	rsp_body, err := proto.Marshal(&new_rsp)
 	if err != nil {
 		log.Fatalf("HTTP Response proto.Marshal() failed: %v\n", err)
-		w.WriteHeader(404)
+		// w.WriteHeader(404)
+		c.Status(http.StatusNotFound)
 		return
 	}
-	_, err = w.Write(rsp_body)
-	if err != nil {
-		log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
-		w.WriteHeader(404)
-		return
-	}
+	// _, err = w.Write(rsp_body)
+	// if err != nil {
+	// 	log.Fatalf("w.Write(rsp_body) failed: %v\n", err)
+	// 	w.WriteHeader(404)
+	// 	return
+	// }
+	c.Data(http.StatusOK, "application/octet-stream", rsp_body)
 	log.Println("func NewMessage() over")
 }
 
@@ -2051,39 +2510,73 @@ func getUserInfo(req_id string, user_id string) (pb.UserInfo, error) {
 
 func main() {
 	fmt.Println("gateway.go")
+
+	//使用Gin来注册路由
+	r := gin.Default()
+
+	r.Any("/service/user/get_phone_verify_code", GetPhoneVerifyCode)
+	r.Any("/service/user/username_register", UserRegister)
+	r.Any("/service/user/username_login", UserLogin)
+	r.Any("/service/user/phone_register", PhoneRegister)
+	r.Any("/service/user/phone_login", PhoneLogin)
+	r.Any("/service/user/get_user_info", GetUserInfo)
+	r.Any("/service/user/set_avatar", SetAvatar)
+	r.Any("/service/user/set_nickname", SetNickname)
+	r.Any("/service/user/set_description", SetDescription)
+	r.Any("/service/user/set_phone", SetPhone)
+	r.Any("/service/friend/get_friend_list", GetFriendList)
+	r.Any("/service/friend/add_friend_apply", FriendAdd)
+	r.Any("/service/friend/add_friend_process", FriendAddProcess)
+	r.Any("/service/friend/remove_friend", FriendRemove)
+	r.Any("/service/friend/search_friend", FriendSearch)
+	r.Any("/service/friend/get_pending_friend_events", GetPendingFriendEvents)
+	r.Any("/service/friend/get_chat_session_list", GetChatSessionList)
+	r.Any("/service/friend/create_chat_session", ChatSessionCreate)
+	r.Any("/service/friend/get_chat_session_member", GetChatSessionMember)
+	r.Any("/service/message_storage/get_history", GetHistoryMsg)
+	r.Any("/service/message_storage/get_recent", GetRecent)
+	r.Any("/service/message_storage/search_history", MsgSearch)
+	r.Any("/service/message_transmit/new_message", NewMessage)
+	r.Any("/service/file/get_single_file", GetSingleFile)
+	r.Any("/service/file/get_multi_file", GetMultiFiles)
+	r.Any("/service/file/put_single_file", PutSingleFile)
+	r.Any("/service/file/put_multi_file", PutMultiFiles)
+	r.Any("/service/speech/recognition", SpeechRecognition)
+	r.Any("/ws", WebSocketUpgrade)
+
 	//注册普通HTTP请求路由
-	http.HandleFunc("/service/user/get_phone_verify_code", GetPhoneVerifyCode)
-	http.HandleFunc("/service/user/username_register", UserRegister)
-	http.HandleFunc("/service/user/username_login", UserLogin)
-	http.HandleFunc("/service/user/phone_register", PhoneRegister)
-	http.HandleFunc("/service/user/phone_login", PhoneLogin)
-	http.HandleFunc("/service/user/get_user_info", GetUserInfo)
-	http.HandleFunc("/service/user/set_avatar", SetAvatar)
-	http.HandleFunc("/service/user/set_nickname", SetNickname)
-	http.HandleFunc("/service/user/set_description", SetDescription)
-	http.HandleFunc("/service/user/set_phone", SetPhone)
-	http.HandleFunc("/service/friend/get_friend_list", GetFriendList)
-	http.HandleFunc("/service/friend/add_friend_apply", FriendAdd)
-	http.HandleFunc("/service/friend/add_friend_process", FriendAddProcess)
-	http.HandleFunc("/service/friend/remove_friend", FriendRemove)
-	http.HandleFunc("/service/friend/search_friend", FriendSearch)
-	http.HandleFunc("/service/friend/get_pending_friend_events", GetPendingFriednEvents)
-	http.HandleFunc("/service/friend/get_chat_session_list", GetChatSessionList)
-	http.HandleFunc("/service/friend/create_chat_session", ChatSessionCreate)
-	http.HandleFunc("/service/friend/get_chat_session_member", GetChatSessionMember)
-	http.HandleFunc("/service/message_storage/get_history", GetHistoryMsg)
-	http.HandleFunc("/service/message_storage/get_recent", GetRecent)
-	http.HandleFunc("/service/message_storage/search_history", MsgSearch)
-	http.HandleFunc("/service/message_transmit/new_message", NewMessage)
-	http.HandleFunc("/service/file/get_single_file", GetSingleFile)
-	http.HandleFunc("/service/file/get_multi_file", GetMultiFiles)
-	http.HandleFunc("/service/file/put_single_file", PutSingleFile)
-	http.HandleFunc("/service/file/put_multi_file", PutMultiFiles)
-	http.HandleFunc("/service/speech/recognition", SpeechRecognition)
-	//注册websocket请求路由(在本项目中，客户端只会请求一次建立websocket，
-	//建立了websocket连接后，服务端只会收到一个WebSocket消息(这条消息是客户端告诉服务端自己的会话id的)，然后服务端就不会再收到这个客户端的其他websocket消息了)
-	//这里注册的就是请求建立websocket连接时的url，服务端处理收到的第一个WebSocket消息的处理逻辑在WebSocketUpgrade中
-	http.HandleFunc("/ws", WebSocketUpgrade)
+	// http.HandleFunc("/service/user/get_phone_verify_code", GetPhoneVerifyCode)
+	// http.HandleFunc("/service/user/username_register", UserRegister)
+	// http.HandleFunc("/service/user/username_login", UserLogin)
+	// http.HandleFunc("/service/user/phone_register", PhoneRegister)
+	// http.HandleFunc("/service/user/phone_login", PhoneLogin)
+	// http.HandleFunc("/service/user/get_user_info", GetUserInfo)
+	// http.HandleFunc("/service/user/set_avatar", SetAvatar)
+	// http.HandleFunc("/service/user/set_nickname", SetNickname)
+	// http.HandleFunc("/service/user/set_description", SetDescription)
+	// http.HandleFunc("/service/user/set_phone", SetPhone)
+	// http.HandleFunc("/service/friend/get_friend_list", GetFriendList)
+	// http.HandleFunc("/service/friend/add_friend_apply", FriendAdd)
+	// http.HandleFunc("/service/friend/add_friend_process", FriendAddProcess)
+	// http.HandleFunc("/service/friend/remove_friend", FriendRemove)
+	// http.HandleFunc("/service/friend/search_friend", FriendSearch)
+	// http.HandleFunc("/service/friend/get_pending_friend_events", GetPendingFriednEvents)
+	// http.HandleFunc("/service/friend/get_chat_session_list", GetChatSessionList)
+	// http.HandleFunc("/service/friend/create_chat_session", ChatSessionCreate)
+	// http.HandleFunc("/service/friend/get_chat_session_member", GetChatSessionMember)
+	// http.HandleFunc("/service/message_storage/get_history", GetHistoryMsg)
+	// http.HandleFunc("/service/message_storage/get_recent", GetRecent)
+	// http.HandleFunc("/service/message_storage/search_history", MsgSearch)
+	// http.HandleFunc("/service/message_transmit/new_message", NewMessage)
+	// http.HandleFunc("/service/file/get_single_file", GetSingleFile)
+	// http.HandleFunc("/service/file/get_multi_file", GetMultiFiles)
+	// http.HandleFunc("/service/file/put_single_file", PutSingleFile)
+	// http.HandleFunc("/service/file/put_multi_file", PutMultiFiles)
+	// http.HandleFunc("/service/speech/recognition", SpeechRecognition)
+	// //注册websocket请求路由(在本项目中，客户端只会请求一次建立websocket，
+	// //建立了websocket连接后，服务端只会收到一个WebSocket消息(这条消息是客户端告诉服务端自己的会话id的)，然后服务端就不会再收到这个客户端的其他websocket消息了)
+	// //这里注册的就是请求建立websocket连接时的url，服务端处理收到的第一个WebSocket消息的处理逻辑在WebSocketUpgrade中
+	// http.HandleFunc("/ws", WebSocketUpgrade)
 
 	//注册etcd客户端
 	etcd_client, _ = clientv3.New(clientv3.Config{Endpoints: []string{"127.0.0.1:2379"}, DialTimeout: 5 * time.Second})
@@ -2116,5 +2609,6 @@ func main() {
 	}()
 
 	//启动http服务器
-	http.ListenAndServe("0.0.0.0:8080", nil)
+	// http.ListenAndServe("0.0.0.0:8080", nil)
+	r.Run("0.0.0.0:8080")
 }
